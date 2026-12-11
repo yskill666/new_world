@@ -11,8 +11,6 @@ set(MX_Defines_Syms
 # STM32CubeMX generated include paths
 set(MX_Include_Dirs
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Core/Inc
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../Config
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../RTT
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Drivers/STM32F4xx_HAL_Driver/Inc
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Drivers/STM32F4xx_HAL_Driver/Inc/Legacy
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Middlewares/Third_Party/FreeRTOS/Source/include
@@ -72,15 +70,6 @@ set(FreeRTOS_Src
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM4F/port.c
 )
 
-
-# 1. 为 RTT 创建一个单独的源文件列表变量
-set(RTT_Src
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../RTT/SEGGER_RTT.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../RTT/SEGGER_RTT_printf.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../RTT/SEGGER_RTT_ASM_ARMv7M.S
-)
-
-
 # Link directories setup
 set(MX_LINK_DIRS
 
@@ -89,22 +78,15 @@ set(MX_LINK_DIRS
 set(MX_LINK_LIBS 
     STM32_Drivers
     ${TOOLCHAIN_LINK_LIBRARIES}
-    FreeRTOS
-    RTT	
+    FreeRTOS	
 )
-
-
 # Interface library for includes and symbols
 add_library(stm32cubemx INTERFACE)
-add_library(RTT OBJECT)
-target_sources(RTT PRIVATE ${RTT_Src})
-target_link_libraries(RTT PUBLIC stm32cubemx)
 target_include_directories(stm32cubemx INTERFACE ${MX_Include_Dirs})
 target_compile_definitions(stm32cubemx INTERFACE ${MX_Defines_Syms})
 
 # Create STM32_Drivers static library
 add_library(STM32_Drivers OBJECT)
-
 target_sources(STM32_Drivers PRIVATE ${STM32_Drivers_Src})
 target_link_libraries(STM32_Drivers PUBLIC stm32cubemx)
 
