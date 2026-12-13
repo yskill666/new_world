@@ -2,7 +2,11 @@
 #include "cmsis_os.h"
 #include "SEGGER_RTT.h"
 
-void RTT_Task(void *argument)
+/*
+ * 函数名必须与 freertos.c 中的 __weak void RTT_task(void *) 同名，
+ * 才能以强符号覆盖 CubeMX 生成的弱定义。
+ */
+void RTT_task(void *argument)
 {
     (void)argument;
 

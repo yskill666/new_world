@@ -25,7 +25,8 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include "RTT_task.h"    /* 应用层任务原型，保证与下面的 __weak RTT_task 同名 */
+#include "SEGGER_RTT.h"  /* 两个 fatal 钩子用它输出，不要换成 printf/UART（会阻塞或再炸一次） */
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -58,7 +59,7 @@ const osThreadAttr_t defaultTask1_attributes = {
 osThreadId_t RTT_taskHandle;
 const osThreadAttr_t RTT_task_attributes = {
   .name = "RTT_task",
-  .stack_size = 128 * 4,
+  .stack_size = 256 * 4,   /* 1KB：SEGGER_RTT_printf 调用链实测约 320B + Cortex-M4 上下文 */
   .priority = (osPriority_t) osPriorityLow,
 };
 
@@ -92,27 +93,40 @@ return 0;
 /* USER CODE END 1 */
 
 /* USER CODE BEGIN 4 */
+/**
+  * @brief  任务栈溢出钩子：configCHECK_FOR_STACK_OVERFLOW = 2 时由内核在
+  *         PendSV 里调用（Handler 模式，用的是 MSP 主栈，不是溢出任务那条栈）。
+  *         这里只能用非阻塞输出：不许 osDelay / printf / 动态分配。
+  *         SEGGER_RTT_printf 的格式化缓冲区是静态的（64B），默认 NO_BLOCK_SKIP
+  *         模式不会等锁，所以是最安全的“遗言”输出方式。
+  */
 void vApplicationStackOverflowHook(xTaskHandle xTask, signed char *pcTaskName)
 {
-   /* Run time stack overflow checking is performed if
-   configCHECK_FOR_STACK_OVERFLOW is defined to 1 or 2. This hook function is
-   called if a stack overflow is detected. */
+   (void)xTask;
+   SEGGER_RTT_printf(0, "\r\n[FATAL] 任务栈溢出！任务名: %s\r\n", (const char *)pcTaskName);
+   taskDISABLE_INTERRUPTS();
+   for(;;)
+   {
+      /* 卡死在这里是故意的：接上调试器就能看 pcTaskName、各任务栈内容。
+         要修复就回 .ioc 把该任务的 Stack Size 调大，或减少函数内大数组。 */
+   }
 }
 /* USER CODE END 4 */
 
 /* USER CODE BEGIN 5 */
+/**
+  * @brief  堆分配失败钩子：configUSE_MALLOC_FAILED_HOOK = 1 时由 pvPortMalloc 调用。
+  *         常见原因：configTOTAL_HEAP_SIZE 太小，或任务/队列创建得太多。
+  */
 void vApplicationMallocFailedHook(void)
 {
-   /* vApplicationMallocFailedHook() will only be called if
-   configUSE_MALLOC_FAILED_HOOK is set to 1 in FreeRTOSConfig.h. It is a hook
-   function that will get called if a call to pvPortMalloc() fails.
-   pvPortMalloc() is called internally by the kernel whenever a task, queue,
-   timer or semaphore is created. It is also called by various parts of the
-   demo application. If heap_1.c or heap_2.c are used, then the size of the
-   heap available to pvPortMalloc() is defined by configTOTAL_HEAP_SIZE in
-   FreeRTOSConfig.h, and the xPortGetFreeHeapSize() API function can be used
-   to query the size of free heap space that remains (although it does not
-   provide information on how the remaining heap might be fragmented). */
+   SEGGER_RTT_printf(0, "\r\n[FATAL] 堆分配失败！当前空闲堆: %u 字节\r\n",
+                     (unsigned int)xPortGetFreeHeapSize());
+   taskDISABLE_INTERRUPTS();
+   for(;;)
+   {
+      /* 同上：处理办法是把 FreeRTOSConfig.h 的 configTOTAL_HEAP_SIZE 调大。 */
+   }
 }
 /* USER CODE END 5 */
 
