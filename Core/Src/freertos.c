@@ -25,7 +25,6 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "RTT_task.h"    /* 应用层任务原型，保证与下面的 __weak RTT_task 同名 */
 #include "SEGGER_RTT.h"  /* 两个 fatal 钩子用它输出，不要换成 printf/UART（会阻塞或再炸一次） */
 /* USER CODE END Includes */
 
@@ -55,13 +54,6 @@ const osThreadAttr_t defaultTask1_attributes = {
   .stack_size = 128 * 4,
   .priority = (osPriority_t) osPriorityNormal1,
 };
-/* Definitions for RTT_task */
-osThreadId_t RTT_taskHandle;
-const osThreadAttr_t RTT_task_attributes = {
-  .name = "RTT_task",
-  .stack_size = 256 * 4,   /* 1KB：SEGGER_RTT_printf 调用链实测约 320B + Cortex-M4 上下文 */
-  .priority = (osPriority_t) osPriorityLow,
-};
 
 /* Private function prototypes -----------------------------------------------*/
 /* USER CODE BEGIN FunctionPrototypes */
@@ -69,7 +61,6 @@ const osThreadAttr_t RTT_task_attributes = {
 /* USER CODE END FunctionPrototypes */
 
 void StartDefaultTask(void *argument);
-void RTT_task(void *argument);
 
 void MX_FREERTOS_Init(void); /* (MISRA C 2004 rule 8.1) */
 
@@ -160,9 +151,6 @@ void MX_FREERTOS_Init(void) {
   /* creation of defaultTask1 */
   defaultTask1Handle = osThreadNew(StartDefaultTask, NULL, &defaultTask1_attributes);
 
-  /* creation of RTT_task */
-  RTT_taskHandle = osThreadNew(RTT_task, NULL, &RTT_task_attributes);
-
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
   /* USER CODE END RTOS_THREADS */
@@ -180,7 +168,7 @@ void MX_FREERTOS_Init(void) {
   * @retval None
   */
 /* USER CODE END Header_StartDefaultTask */
-__weak void StartDefaultTask(void *argument)
+void StartDefaultTask(void *argument)
 {
   /* USER CODE BEGIN StartDefaultTask */
   /* Infinite loop */
@@ -189,24 +177,6 @@ __weak void StartDefaultTask(void *argument)
     osDelay(1);
   }
   /* USER CODE END StartDefaultTask */
-}
-
-/* USER CODE BEGIN Header_RTT_task */
-/**
-* @brief Function implementing the RTT_task thread.
-* @param argument: Not used
-* @retval None
-*/
-/* USER CODE END Header_RTT_task */
-__weak void RTT_task(void *argument)
-{
-  /* USER CODE BEGIN Header_RTT_task */
-  /* Infinite loop */
-  for(;;)
-  {
-    osDelay(1);
-  }
-  /* USER CODE END Header_RTT_task */
 }
 
 /* Private application code --------------------------------------------------*/

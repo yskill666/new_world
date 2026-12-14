@@ -179,6 +179,8 @@ standard names. */
 
 /* USER CODE BEGIN Defines */
 /* Section where parameter definitions can be added (for instance, to override default ones in FreeRTOS.h) */
+#define configNUM_THREAD_LOCAL_STORAGE_POINTERS 1
+#define configBSP_LOG_TLS_ERROR_INDEX           0
 /* USER CODE END Defines */
 
 #endif /* FREERTOS_CONFIG_H */
