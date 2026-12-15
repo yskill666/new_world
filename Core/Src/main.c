@@ -28,6 +28,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 
+#include "bsp_log.h"  /* 任务存活打印用它输出，不要换成 printf/UART（会阻塞或再炸一次） */
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -103,7 +104,8 @@ int main(void)
   MX_USART3_UART_Init();
   MX_USART6_UART_Init();
   /* USER CODE BEGIN 2 */
-
+  bsp_log_init();
+  LOG_INFO("sys", "bsp_log_init ok");
   /* USER CODE END 2 */
 
   /* Init scheduler */

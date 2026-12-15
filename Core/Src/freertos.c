@@ -25,6 +25,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "bsp_log.h"  /* 任务存活打印用它输出，不要换成 printf/UART（会阻塞或再炸一次） */
 #include "SEGGER_RTT.h"  /* 两个 fatal 钩子用它输出，不要换成 printf/UART（会阻塞或再炸一次） */
 /* USER CODE END Includes */
 
@@ -174,7 +175,8 @@ void StartDefaultTask(void *argument)
   /* Infinite loop */
   for(;;)
   {
-    osDelay(1);
+    LOG_INFO("task", "alive");
+    osDelay(500);
   }
   /* USER CODE END StartDefaultTask */
 }
