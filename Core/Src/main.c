@@ -28,6 +28,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 
+#include "bsp_can.h"  /* CAN 驱动用它，不要换成 can.h（那是 HAL 底层） */
 #include "bsp_log.h"  /* 任务存活打印用它输出，不要换成 printf/UART（会阻塞或再炸一次） */
 /* USER CODE END Includes */
 
@@ -104,8 +105,16 @@ int main(void)
   MX_USART3_UART_Init();
   MX_USART6_UART_Init();
   /* USER CODE BEGIN 2 */
-  bsp_log_init();
-  LOG_INFO("sys", "bsp_log_init ok");
+  bsp_log_init();  /* 初始化日志系统，必须最先初始化 */
+  LOG_DEBUG("main", "日志启动成功");
+  if (bsp_can_init() != OK) 
+  {
+    LOG_ERROR("main", "CAN 初始化失败");
+  }
+  else 
+  {
+    LOG_INFO("main", "CAN 初始化成功");
+  }
   /* USER CODE END 2 */
 
   /* Init scheduler */

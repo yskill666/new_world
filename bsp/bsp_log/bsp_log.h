@@ -41,12 +41,12 @@ int   bsp_log_float_to_str(char *str, size_t size, float val);
 
 /* 5. 快捷宏：平时写代码直接调 LOG_INFO("dwt", "ok") 就行 */
 #if BSP_LOG_ENABLED
-#define LOG_TRACE(tag, ...) bsp_log_write(BSP_LOG_LEVEL_TRACE, tag, __VA_ARGS__)
-#define LOG_DEBUG(tag, ...) bsp_log_write(BSP_LOG_LEVEL_DEBUG, tag, __VA_ARGS__)
-#define LOG_INFO(tag, ...)  bsp_log_write(BSP_LOG_LEVEL_INFO,  tag, __VA_ARGS__)
-#define LOG_WARN(tag, ...)  bsp_log_write(BSP_LOG_LEVEL_WARN,  tag, __VA_ARGS__)
-#define LOG_ERROR(tag, ...) bsp_log_write(BSP_LOG_LEVEL_ERROR, tag, __VA_ARGS__)
-#define LOG_FATAL(tag, ...) bsp_log_write(BSP_LOG_LEVEL_FATAL, tag, __VA_ARGS__)
+#define LOG_TRACE(tag, ...) bsp_log_write(BSP_LOG_LEVEL_TRACE, tag, __VA_ARGS__)//打印跟踪信息
+#define LOG_DEBUG(tag, ...) bsp_log_write(BSP_LOG_LEVEL_DEBUG, tag, __VA_ARGS__)//打印调试信息
+#define LOG_INFO(tag, ...)  bsp_log_write(BSP_LOG_LEVEL_INFO,  tag, __VA_ARGS__)//打印基本信息
+#define LOG_WARN(tag, ...)  bsp_log_write(BSP_LOG_LEVEL_WARN,  tag, __VA_ARGS__)//打印警告信息
+#define LOG_ERROR(tag, ...) bsp_log_write(BSP_LOG_LEVEL_ERROR, tag, __VA_ARGS__)//打印错误信息
+#define LOG_FATAL(tag, ...) bsp_log_write(BSP_LOG_LEVEL_FATAL, tag, __VA_ARGS__)//打印严重错误信息
 #else
 #define LOG_TRACE(tag, ...) ((void)0)
 #define LOG_DEBUG(tag, ...) ((void)0)
