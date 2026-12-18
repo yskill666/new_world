@@ -40,7 +40,11 @@ err_t bsp_can_init(void);
 err_t bsp_can_subscribe(bsp_can_id_t can_id, bsp_can_rx_cb_t cb, void *ctx);
 err_t bsp_can_send(bsp_can_id_t can_id, const bsp_can_frame_t *frame);
 err_t bsp_can_get_last_error(void);
-
+/**
+ * @brief 启动全部 CAN 外设并开启接收中断（须在所有设备完成 subscribe 后调用）
+ * @note  启动后禁止再调用 bsp_can_subscribe()
+ */
+err_t bsp_can_start(void);
 #ifdef __cplusplus
 }
 #endif

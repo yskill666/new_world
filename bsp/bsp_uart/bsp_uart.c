@@ -33,6 +33,7 @@ typedef struct {
     size_t last_rx_pos;
     bsp_uart_rx_callback_t rx_cb;
     void *rx_ctx;
+    volatile bool rx_restart_pending; /* 错误中断里重挂失败时置 true，由任务兜底拉起 */
 
     /* TX：双缓冲（1 块正在发 + 1 块可排队） */
     uint8_t tx_buf[2][BSP_UART_TX_BUF_SIZE];
@@ -61,9 +62,8 @@ static void uart_unlock(uint32_t primask)
 /* 中断反查：通过 huart 指针找到对应的逻辑编号 */
 static bsp_uart_id_t find_uart_id(const UART_HandleTypeDef *huart)
 {
-    if (huart == NULL) {
-        return BSP_UART_COUNT;
-    }
+    if (huart == NULL) return BSP_UART_COUNT;
+
     for (uint8_t i = 0; i < BSP_UART_COUNT; i++) {
         if (s_uart_handles[i] == huart) {
             return (bsp_uart_id_t)i;
@@ -76,9 +76,11 @@ static bsp_uart_id_t find_uart_id(const UART_HandleTypeDef *huart)
 static err_t start_rx_circular_dma(bsp_uart_id_t id)
 {
     UART_HandleTypeDef *huart = s_uart_handles[id];
-    if (huart == NULL || huart->hdmarx == NULL) {
-        return INIT_ERR;
-    }
+    if (huart == NULL) return INIT_ERR;
+    if (huart->hdmarx == NULL) return INIT_ERR;
+
+    /* 先标记需要重挂；若本次失败，任务侧兜底函数会自动再试 */
+    s_uarts[id].rx_restart_pending = true;
 
     /* 把 CubeMX 默认的 DMA_NORMAL 改成循环模式，这样 DMA 永不停机 */
     huart->hdmarx->Init.Mode = DMA_CIRCULAR;
@@ -90,6 +92,8 @@ static err_t start_rx_circular_dma(bsp_uart_id_t id)
     if (HAL_UARTEx_ReceiveToIdle_DMA(huart, s_uarts[id].rx_buf, BSP_UART_RX_BUF_SIZE) != HAL_OK) {
         return INIT_ERR;
     }
+
+    s_uarts[id].rx_restart_pending = false;
     return OK;
 }
 
@@ -105,38 +109,35 @@ err_t bsp_uart_subscribe_rx_callback(bsp_uart_id_t uart_id,
                                      bsp_uart_rx_callback_t callback,
                                      void *ctx)
 {
-    if (uart_id >= BSP_UART_COUNT) {
-        return OUT_OF_RANGE;
-    }
-    if (callback == NULL) {
-        return PTR_NULL;
-    }
-    if (s_uart_handles[uart_id] == NULL) {
-        return INIT_ERR;
-    }
+    if (uart_id >= BSP_UART_COUNT) return OUT_OF_RANGE;
+    if (callback == NULL) return PTR_NULL;
+    if (s_uart_handles[uart_id] == NULL) return INIT_ERR;
 
-    s_uarts[uart_id].rx_cb = callback;
+    s_uarts[uart_id].rx_cb  = callback;
     s_uarts[uart_id].rx_ctx = ctx;
 
     return start_rx_circular_dma(uart_id);
 }
 
+/* 任务侧兜底恢复：中断里重挂失败时，由任务调用把停掉的 RX DMA 重新拉起 */
+void bsp_uart_try_recover_rx(bsp_uart_id_t uart_id)
+{
+    if (uart_id >= BSP_UART_COUNT) return;
+    if (!s_uarts[uart_id].rx_restart_pending) return;
+    if (s_uarts[uart_id].rx_cb == NULL) return;
+
+    (void)start_rx_circular_dma(uart_id);
+}
+
 err_t bsp_uart_send_dma(bsp_uart_id_t uart_id, const uint8_t *data, size_t len)
 {
-    if (uart_id >= BSP_UART_COUNT) {
-        return OUT_OF_RANGE;
-    }
-    if (data == NULL) {
-        return PTR_NULL;
-    }
-    if (len == 0U || len > BSP_UART_TX_BUF_SIZE) {
-        return SIZE_ERR;
-    }
+    if (uart_id >= BSP_UART_COUNT) return OUT_OF_RANGE;
+    if (data == NULL) return PTR_NULL;
+    if (len == 0U) return SIZE_ERR;
+    if (len > BSP_UART_TX_BUF_SIZE) return SIZE_ERR;
 
     UART_HandleTypeDef *huart = s_uart_handles[uart_id];
-    if (huart == NULL) {
-        return INIT_ERR;
-    }
+    if (huart == NULL) return INIT_ERR;
 
     bsp_uart_ctx_t *u = &s_uarts[uart_id];
     err_t ret = OK;
@@ -172,15 +173,12 @@ void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
 {
     (void)Size;
     bsp_uart_id_t id = find_uart_id(huart);
-    if (id >= BSP_UART_COUNT || huart->hdmarx == NULL) {
-        return;
-    }
+    if (id >= BSP_UART_COUNT) return;
+    if (huart->hdmarx == NULL) return;
 
     bsp_uart_ctx_t *u = &s_uarts[id];
     size_t remaining = (size_t)__HAL_DMA_GET_COUNTER(huart->hdmarx);
-    if (remaining > BSP_UART_RX_BUF_SIZE) {
-        return;
-    }
+    if (remaining > BSP_UART_RX_BUF_SIZE) return;
 
     size_t curr_pos = BSP_UART_RX_BUF_SIZE - remaining;
     size_t last_pos = u->last_rx_pos;
@@ -206,9 +204,7 @@ void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
 void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
 {
     bsp_uart_id_t id = find_uart_id(huart);
-    if (id >= BSP_UART_COUNT) {
-        return;
-    }
+    if (id >= BSP_UART_COUNT) return;
 
     bsp_uart_ctx_t *u = &s_uarts[id];
     uint32_t primask = uart_lock();
@@ -231,9 +227,7 @@ void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
 void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
 {
     bsp_uart_id_t id = find_uart_id(huart);
-    if (id >= BSP_UART_COUNT) {
-        return;
-    }
+    if (id >= BSP_UART_COUNT) return;
 
     bsp_uart_ctx_t *u = &s_uarts[id];
 
@@ -242,7 +236,7 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
         bool dma_running = (huart->hdmarx != NULL) &&
                            ((huart->hdmarx->Instance->CR & DMA_SxCR_EN) != 0U);
         if (huart->RxState != HAL_UART_STATE_BUSY_RX || !dma_running) {
-            start_rx_circular_dma(id);
+            (void)start_rx_circular_dma(id);
         }
     }
 

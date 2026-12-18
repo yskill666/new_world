@@ -10,6 +10,8 @@
 #define BSP_UART_TX_BUF_SIZE 256U
 #define BSP_UART_RX_BUF_SIZE  256U
 
+
+
 typedef enum
 {
     BSP_UART1 = 0,
@@ -42,6 +44,6 @@ err_t bsp_uart_subscribe_rx_callback(bsp_uart_id_t uart_id, bsp_uart_rx_callback
 /*非堵塞发送数据（DMA方式）*/
 err_t bsp_uart_send_dma(bsp_uart_id_t uart_id, const uint8_t *data, size_t len);
 
-
+void bsp_uart_try_recover_rx(bsp_uart_id_t uart_id);
 
 #endif /* __BSP_UART_H */
