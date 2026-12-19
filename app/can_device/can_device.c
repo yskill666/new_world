@@ -1,7 +1,7 @@
 #include "can_device.h"
 
 #include "bsp_can.h"
-#include "chassis_ctrl.h"
+#include "chassis_control_dr16.h"
 #include "main.h"
 
 static void can_device_check(err_t status)
@@ -24,7 +24,7 @@ err_t can_device_register_all(void)
     err_t status;
 
     /* 底盘 4 个 M3508 */
-    status = chassis_ctrl_init();
+    status =chassis_control_init();
     if (status != OK)
     {
         return status;

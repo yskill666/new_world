@@ -40,7 +40,8 @@ typedef struct {
     uint16_t key;
 
     uint32_t last_rx_tick; /* 最近一次收到合法帧的 HAL_GetTick() */
-    bool valid;            /* 是否至少收过一帧合法数据 */
+    bool valid;     /* 是否至少收过一帧合法数据 */
+    bool online;           
 } dr16_data_t;
 
 /* 初始化并绑定到指定串口（如 BSP_UART2） */

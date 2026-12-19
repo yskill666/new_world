@@ -42,6 +42,8 @@ add_subdirectory(calculate)
 add_subdirectory(modules)
 add_subdirectory(SEGGER)
 add_subdirectory(task)
+add_subdirectory(app)
+add_subdirectory(PID)
 
 # Link directories setup
 target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE

@@ -56,7 +56,7 @@ typedef struct
 
     uint32_t dwt_cnt;
     float dt;
-    uint8_t sample_cnt;
+    bool has_last;
     bool initialized;
 } pid_loc_t;
 

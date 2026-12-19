@@ -98,7 +98,7 @@ static void calc_derivative(pid_loc_t *pid, float dt)
 }
 /*初始化*/
 
-err_t pid_can_init(pid_ioc_t *pid,const pid_loc_cfg_t *cfg)
+err_t pid_can_init(pid_loc_t *pid,const pid_loc_cfg_t *cfg)
 {
     if(pid==NULL) return PTR_NULL;
     if(cfg==NULL) return PTR_NULL;
@@ -131,7 +131,7 @@ void pid_loc_reset(pid_loc_t *pid)
     pid->last_d_out   = 0.0f;
     pid->out          = 0.0f;
     pid->last_out     = 0.0f;
-    pid->sample_cnt   = 0U;
+    pid->has_last = false;
     (void)bsp_dwt_get_delta_t(&pid->dwt_cnt);
 }
 
