@@ -27,9 +27,12 @@
 /* USER CODE BEGIN Includes */
 #include "bsp_log.h"  /* 任务存活打印用它输出，不要换成 printf/UART（会阻塞或再炸一次） */
 #include "SEGGER_RTT.h"  /* 两个 fatal 钩子用它输出，不要换成 printf/UART（会阻塞或再炸一次） */
+#include "chassis_task.h"
+#include "dr16_task.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
+typedef StaticTask_t osStaticThreadDef_t;
 /* USER CODE BEGIN PTD */
 
 /* USER CODE END PTD */
@@ -55,6 +58,30 @@ const osThreadAttr_t defaultTask1_attributes = {
   .stack_size = 128 * 4,
   .priority = (osPriority_t) osPriorityNormal1,
 };
+/* Definitions for chassisTask */
+osThreadId_t chassisTaskHandle;
+uint32_t chassis_taskBuffer[ 512 ];
+osStaticThreadDef_t chassis_taskControlBlock;
+const osThreadAttr_t chassisTask_attributes = {
+  .name = "chassisTask",
+  .cb_mem = &chassis_taskControlBlock,
+  .cb_size = sizeof(chassis_taskControlBlock),
+  .stack_mem = &chassis_taskBuffer[0],
+  .stack_size = sizeof(chassis_taskBuffer),
+  .priority = (osPriority_t) osPriorityAboveNormal,
+};
+/* Definitions for dr16Task */
+osThreadId_t dr16TaskHandle;
+uint32_t dr16TaskBuffer[ 512 ];
+osStaticThreadDef_t dr16TaskControlBlock;
+const osThreadAttr_t dr16Task_attributes = {
+  .name = "dr16Task",
+  .cb_mem = &dr16TaskControlBlock,
+  .cb_size = sizeof(dr16TaskControlBlock),
+  .stack_mem = &dr16TaskBuffer[0],
+  .stack_size = sizeof(dr16TaskBuffer),
+  .priority = (osPriority_t) osPriorityAboveNormal1,
+};
 
 /* Private function prototypes -----------------------------------------------*/
 /* USER CODE BEGIN FunctionPrototypes */
@@ -62,6 +89,8 @@ const osThreadAttr_t defaultTask1_attributes = {
 /* USER CODE END FunctionPrototypes */
 
 void StartDefaultTask(void *argument);
+void chassis_task(void *argument);
+void dr16_task(void *argument);
 
 void MX_FREERTOS_Init(void); /* (MISRA C 2004 rule 8.1) */
 
@@ -152,6 +181,12 @@ void MX_FREERTOS_Init(void) {
   /* creation of defaultTask1 */
   defaultTask1Handle = osThreadNew(StartDefaultTask, NULL, &defaultTask1_attributes);
 
+  /* creation of chassisTask */
+  chassisTaskHandle = osThreadNew(chassis_task, NULL, &chassisTask_attributes);
+
+  /* creation of dr16Task */
+  dr16TaskHandle = osThreadNew(dr16_task, NULL, &dr16Task_attributes);
+
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
   /* USER CODE END RTOS_THREADS */
@@ -175,10 +210,45 @@ void StartDefaultTask(void *argument)
   /* Infinite loop */
   for(;;)
   {
-    LOG_INFO("task", "alive");
-    osDelay(500);
+    osDelay(1);
   }
   /* USER CODE END StartDefaultTask */
+}
+
+/* USER CODE BEGIN Header_chassis_task */
+/**
+* @brief Function implementing the chassisTask thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_chassis_task */
+__weak void chassis_task(void *argument)
+{
+  /* USER CODE BEGIN chassis_task */
+  /* Infinite loop */
+  for(;;)
+  {
+    osDelay(1);
+  }
+  /* USER CODE END chassis_task */
+}
+
+/* USER CODE BEGIN Header_dr16_task */
+/**
+* @brief Function implementing the dr16Task thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_dr16_task */
+__weak void dr16_task(void *argument)
+{
+  /* USER CODE BEGIN dr16_task */
+  /* Infinite loop */
+  for(;;)
+  {
+    osDelay(1);
+  }
+  /* USER CODE END dr16_task */
 }
 
 /* Private application code --------------------------------------------------*/

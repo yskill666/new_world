@@ -9,13 +9,19 @@
 #define CHASSIS_TORQUE_TO_CURRENT (1000.0f) /* 力矩到电流换算系数 */
 #define CHASSIS_SQRT2_OVER_2      (0.70710678118f)
 
-#define CHASSIS_COM_RATIO_MAX     (0.8f)    /* 归一化偏移安全上限，防止单轮趋近 0 */
+#define CHASSIS_COM_GAIN_MAX      (3.0f)    /* 偏心补偿强度上限 */
+#define CHASSIS_COM_RATIO_MAX     (0.8f)    /* 等效偏移安全上限，防单侧趋近 0 */
 #define CHASSIS_TRIM_MIN          (0.05f)
 #define CHASSIS_TRIM_MAX          (1.0f)
 
 /* ==================== 内部状态 ==================== */
-static float s_wheel_gain[CHASSIS_DYNAMICS_WHEEL_COUNT] = 
-{
+/* 分轴解耦权重：dy 只影响 vx（直走），dx 只影响 vy（横移），wz 保持对称 */
+static float s_wx_left  = 1.0f;
+static float s_wx_right = 1.0f;
+static float s_wy_front = 1.0f;
+static float s_wy_rear  = 1.0f;
+
+static float s_k_trim[CHASSIS_DYNAMICS_WHEEL_COUNT] = {
     1.0f, 1.0f, 1.0f, 1.0f
 };
 
@@ -57,19 +63,20 @@ void chassis_dynamics_set_config(const chassis_dynamics_config_t *cfg)
     float dy   = clamp_range(gain * (cfg->dy_m / cfg->half_track_m),
                              -CHASSIS_COM_RATIO_MAX, CHASSIS_COM_RATIO_MAX);
 
-    /* 解析归一化上限：(1 + |dx|) * (1 + |dy|)，保证权重严格在 (0, 1] */
-    float inv_max = 1.0f / ((1.0f + fabsf(dx)) * (1.0f + fabsf(dy)));
+    float inv_x = 1.0f / (1.0f + fabsf(dy));
+    float inv_y = 1.0f / (1.0f + fabsf(dx));
 
-    float l_weight[CHASSIS_DYNAMICS_WHEEL_COUNT];
-    l_weight[0] = (1.0f + dx) * (1.0f + dy) * inv_max; /* FL: 4号 */
-    l_weight[1] = (1.0f + dx) * (1.0f - dy) * inv_max; /* FR: 3号 */
-    l_weight[2] = (1.0f - dx) * (1.0f + dy) * inv_max; /* RL: 2号 */
-    l_weight[3] = (1.0f - dx) * (1.0f - dy) * inv_max; /* RR: 1号 */
+    /* 左右偏心 dy -> 调节左右侧直走 vx 权重 */
+    s_wx_left  = (1.0f + dy) * inv_x;
+    s_wx_right = (1.0f - dy) * inv_x;
+
+    /* 前后偏心 dx -> 调节前后侧横移 vy 权重 */
+    s_wy_front = (1.0f + dx) * inv_y;
+    s_wy_rear  = (1.0f - dx) * inv_y;
 
     for (unsigned i = 0U; i < CHASSIS_DYNAMICS_WHEEL_COUNT; i++)
     {
-        float trim = clamp_range(cfg->k_trim[i], CHASSIS_TRIM_MIN, CHASSIS_TRIM_MAX);
-        s_wheel_gain[i] = l_weight[i] * trim;
+        s_k_trim[i] = clamp_range(cfg->k_trim[i], CHASSIS_TRIM_MIN, CHASSIS_TRIM_MAX);
     }
 }
 
@@ -93,11 +100,11 @@ void chassis_dynamics_inverse(float vx, float vy, float wz,
 
     const float s = CHASSIS_SQRT2_OVER_2;
 
-    /* 坐标系：+X 前，+Y 左，+wz 顺时针；输出顺序 [FL, FR, RL, RR] */
-    o[0] = (-s * vx - s * vy + wz) * s_wheel_gain[0]; /* FL: 4号 */
-    o[1] = (-s * vx + s * vy + wz) * s_wheel_gain[1]; /* FR: 3号 */
-    o[2] = ( s * vx + s * vy + wz) * s_wheel_gain[2]; /* RL: 2号 */
-    o[3] = ( s * vx - s * vy + wz) * s_wheel_gain[3]; /* RR: 1号 */
+    /* 按实车验证通过的符号矩阵，输出顺序 [FL, FR, RL, RR] = [4, 3, 2, 1] */
+    o[0] = ( s * vx * s_wx_left  - s * vy * s_wy_front + wz) * s_k_trim[0]; /* FL: 4号 */
+    o[1] = ( s * vx * s_wx_right + s * vy * s_wy_front + wz) * s_k_trim[1]; /* FR: 3号 */
+    o[2] = (-s * vx * s_wx_left  + s * vy * s_wy_rear  + wz) * s_k_trim[2]; /* RL: 2号 */
+    o[3] = (-s * vx * s_wx_right - s * vy * s_wy_rear  + wz) * s_k_trim[3]; /* RR: 1号 */
 }
 
 void chassis_dynamics_feedforward(float o[CHASSIS_DYNAMICS_WHEEL_COUNT])

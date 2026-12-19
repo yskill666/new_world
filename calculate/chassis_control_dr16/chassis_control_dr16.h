@@ -6,12 +6,18 @@
 #define CALCULATE_CHASSIS_CONTROL_DR16_H
 
 #include <stdint.h>
-
+#include <stdbool.h>
 #include "comp_cmd.h"
 
 /** 底盘电机数量（四轮） */
 #define CHASSIS_MOTOR_COUNT (4U)
-
+/* 专供 Live Watch 观测：一屏看齐四轮，不用翻多层结构体 */
+typedef struct 
+{
+    float   target[CHASSIS_MOTOR_COUNT]; /* FL, FR, RL, RR 目标转速 */
+    int16_t speed[CHASSIS_MOTOR_COUNT];  /* FL, FR, RL, RR 实际转速 */
+    int16_t cmd[CHASSIS_MOTOR_COUNT];    /* FL, FR, RL, RR 下发电流 */
+} chassis_dbg_t;
 /** 底盘电机索引枚举，固定 [FL, FR, RL, RR] */
 typedef enum {
     CHASSIS_MOTOR_FL = 0, /* 左前轮：4 号电机 */
@@ -46,5 +52,7 @@ void chassis_speed_pid_init(void);
  * @brief 底盘模式与周期控制入口（供 chassis_task 固定周期调用）
  */
 void Chassis_Mode(void);
-
+/*云台跟随接口*/
+void chassis_set_gimbal_yaw_norm(float yaw_norm);
+void chassis_set_follow_mode(bool enable);
 #endif /* CALCULATE_CHASSIS_CONTROL_DR16_H */

@@ -12,8 +12,8 @@
 #include "chassis_dynamics.h"
 #include "dj_motor_ctrl.h"
 #include "dr16.h"
+#include "dr16_task.h"
 #include "pid_incremental.h"
-
 /* ==================== 硬件与安全配置 ==================== */
 
 #define CHASSIS_CAN_BUS             BSP_CAN2
@@ -31,11 +31,13 @@
 #define CHASSIS_REV_RR              (false)
 
 /* 0：只解算不发电流（首轮上电安全锁）；1：正常发电流 */
-#define CHASSIS_ACTUATION_ENABLED   (0)
+#define CHASSIS_ACTUATION_ENABLED   (1)
 
 /* 1：每周期输出四轮 目标,反馈 供调参；调完改 0 */
 #define CHASSIS_SCOPE_ENABLE        (1)
-
+/*预留的云台跟随接口*/
+#define CHASSIS_FOLLOW_GAIN         (1.0f)  /* 云台跟随比例系数 */
+#define CHASSIS_FOLLOW_DEADBAND     (0.02f) /* 跟随死区 */
 /* ==================== 摇杆速度上限（M3508 转子 RPM 当量） ====================
  * 逆运动学直推带 √2/2，直推满杆到 5000 rpm 需要填 5000 / 0.7071 = 7071。
  * 自转满杆直接对应 5000 rpm；平移+旋转叠加时再用 5000 rpm 做等比限幅。 */
@@ -57,25 +59,31 @@ static chassis_control_state_t s_chassis_state;
 float motor_target_speed[CHASSIS_MOTOR_COUNT];
 static float s_torque_ff_current[CHASSIS_MOTOR_COUNT];
 static bool s_inited = false;
+
+chassis_dbg_t g_chassis_dbg;
 /* 四轮速度环 PID 参数（顺序固定：FL, FR, RL, RR） */
-static const pid_inc_cfg_t s_chassis_pid_cfg[CHASSIS_MOTOR_COUNT] = 
+const pid_inc_cfg_t s_chassis_pid_cfg[CHASSIS_MOTOR_COUNT] = 
 {
-    [CHASSIS_MOTOR_FL] = {.kp = 10.0f, .ki = 0.2f, .kd = 0.0f, .max_out = CHASSIS_PID_MAX_OUT, .deadband = 0.0f, .improve = PID_INC_IMPROVE_NONE},
-    [CHASSIS_MOTOR_FR] = {.kp = 10.0f, .ki = 0.2f, .kd = 0.0f, .max_out = CHASSIS_PID_MAX_OUT, .deadband = 0.0f, .improve = PID_INC_IMPROVE_NONE},
-    [CHASSIS_MOTOR_RL] = {.kp = 10.0f, .ki = 0.2f, .kd = 0.0f, .max_out = CHASSIS_PID_MAX_OUT, .deadband = 0.0f, .improve = PID_INC_IMPROVE_NONE},
-    [CHASSIS_MOTOR_RR] = {.kp = 10.0f, .ki = 0.2f, .kd = 0.0f, .max_out = CHASSIS_PID_MAX_OUT, .deadband = 0.0f, .improve = PID_INC_IMPROVE_NONE},
+    [CHASSIS_MOTOR_FL] = {.kp = 12.0f, .ki = 50.0f, .kd = 0.0f, .max_out = CHASSIS_PID_MAX_OUT, .deadband = 0.0f, .improve = PID_INC_IMPROVE_NONE},
+    [CHASSIS_MOTOR_FR] = {.kp = 12.0f, .ki = 50.0f, .kd = 0.0f, .max_out = CHASSIS_PID_MAX_OUT, .deadband = 0.0f, .improve = PID_INC_IMPROVE_NONE},
+    [CHASSIS_MOTOR_RL] = {.kp = 12.0f, .ki = 50.0f, .kd = 0.0f, .max_out = CHASSIS_PID_MAX_OUT, .deadband = 0.0f, .improve = PID_INC_IMPROVE_NONE},
+    [CHASSIS_MOTOR_RR] = {.kp = 12.0f, .ki = 50.0f, .kd = 0.0f, .max_out = CHASSIS_PID_MAX_OUT, .deadband = 0.0f, .improve = PID_INC_IMPROVE_NONE},
 };
 
 /* 质心偏置配置（首轮 com_gain = 0.0f 用对称解，量完尺寸直接改这里） */
 static const chassis_dynamics_config_t s_chassis_dyn_cfg = 
 {
-    .half_wheelbase_m = 0.20f,
-    .half_track_m     = 0.20f,
-    .dx_m             = 0.0f,
+    .half_wheelbase_m = 0.21f,
+    .half_track_m     = 0.25f,
+    .dx_m             = -.20f,
     .dy_m             = 0.0f,
-    .com_gain         = 0.0f,
+    .com_gain         = 0.2f,
     .k_trim           = {1.0f, 1.0f, 1.0f, 1.0f},
 };
+
+/*云台变量*/
+static volatile float s_gimbal_yaw_norm = 0.0f;
+static volatile bool  s_follow_gimbal   = false;
 /* ==================== 内部辅助函数 ==================== */
 
 static float clamp_f(float val, float limit)
@@ -171,6 +179,10 @@ static void chassis_motor_pid_control_speed(uint8_t motor_index,
     current += s_torque_ff_current[motor_index];
     current = clamp_f(current, CHASSIS_M3508_CURRENT_MAX);
 
+    g_chassis_dbg.target[motor_index] = target_speed;
+    g_chassis_dbg.speed[motor_index]  = fb.speed_rpm;
+    g_chassis_dbg.cmd[motor_index]    = (int16_t)current;
+
 #if CHASSIS_ACTUATION_ENABLED
     dj_motor_set_command(&s_chassis_motors[motor_index], (int16_t)current);
 #else
@@ -179,7 +191,23 @@ static void chassis_motor_pid_control_speed(uint8_t motor_index,
 #endif
 }
 
-static void chassis_control(const dr16_data_t *rc)
+/*云台预留变化函数*/
+static float chassis_calc_wz_norm(const dr16_cmd_t *rc)
+{
+    if (!s_follow_gimbal)
+    {
+        return rc->ch_rx;
+    }
+
+    float err = s_gimbal_yaw_norm;
+    if (fabsf(err) < CHASSIS_FOLLOW_DEADBAND)
+    {
+        return 0.0f;
+    }
+    return clamp_f(err * CHASSIS_FOLLOW_GAIN, 1.0f);
+}
+
+static void chassis_control(const dr16_cmd_t *rc)
 {
     if (rc == NULL)
     {
@@ -200,7 +228,7 @@ static void chassis_control(const dr16_data_t *rc)
 
     s_chassis_state.command.vx = stick_x * CHASSIS_MAX_LINEAR_SPEED;
     s_chassis_state.command.vy = stick_y * CHASSIS_MAX_LINEAR_SPEED;
-    s_chassis_state.command.wz = rc->ch_rx * CHASSIS_MAX_ANGULAR_RATE;
+    s_chassis_state.command.wz = chassis_calc_wz_norm(rc) * CHASSIS_MAX_ANGULAR_RATE;
 
     chassis_dynamics_inverse(s_chassis_state.command.vx,
                              s_chassis_state.command.vy,
@@ -226,6 +254,7 @@ LOG_INFO("CHASSIS", "%d,%d,%d,%d,%d,%d,%d,%d",
          (int)motor_target_speed[CHASSIS_MOTOR_RR], (int)fb[CHASSIS_MOTOR_RR].speed_rpm);
 #endif
 }
+
 
 /* ==================== 对外接口 ==================== */
 
@@ -279,6 +308,17 @@ void chassis_speed_pid_init(void)
     chassis_dynamics_set_config(&s_chassis_dyn_cfg);
 }
 
+/*预留云台函数*/
+void chassis_set_gimbal_yaw_norm(float yaw_norm)
+{
+    s_gimbal_yaw_norm = clamp_f(yaw_norm, 1.0f);
+}
+
+void chassis_set_follow_mode(bool enable)
+{
+    s_follow_gimbal = enable;
+}
+
 void Chassis_Mode(void)
 {
     if (!s_inited)
@@ -286,22 +326,17 @@ void Chassis_Mode(void)
         return;
     }
 
-    dr16_data_t rc;
-    dr16_get_data(&rc);
+    dr16_cmd_t rc;
 
-    /* 接收机掉线：底盘必须停机 */
-    if (!rc.online)
+    if (!DR16_GetCmd(&g_dr16, &rc))
     {
         chassis_stop();
         return;
     }
-
-    /* 左拨杆 MID：正常底盘控制；其余档位或异常状态一律停机 */
     if (rc.sw_l == DR16_SW_MID)
     {
         chassis_control(&rc);
         return;
     }
-
-    chassis_stop();
+        chassis_stop();
 }
